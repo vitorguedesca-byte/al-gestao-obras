@@ -7,6 +7,7 @@ import { rotaInicial } from '../components/Layout'
 import { iniciais } from '../lib/formato'
 import { Botao } from '../components/ui'
 import { EMAILS_DEMO } from '../store/seed'
+import { contarLogin } from '../lib/contador'
 
 const SOBRE: Record<Perfil, string> = {
   admin: 'Resumo, aprovação dos lançamentos, pagamentos, apuração da equipe, RDO e máquinas.',
@@ -46,6 +47,7 @@ export default function Entrar() {
 
   const acessar = (u: Usuario) => {
     entrar(u.id)
+    contarLogin(u.id)
     navigate(rotaInicial(u.perfil))
   }
 

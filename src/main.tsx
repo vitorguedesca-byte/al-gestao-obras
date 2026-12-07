@@ -2,6 +2,7 @@ import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
+import { contarVisita } from './lib/contador'
 
 class ProtecaoErro extends Component<{ children: ReactNode }, { erro: Error | null }> {
   state = { erro: null as Error | null }
@@ -38,6 +39,8 @@ class ProtecaoErro extends Component<{ children: ReactNode }, { erro: Error | nu
     )
   }
 }
+
+contarVisita()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
