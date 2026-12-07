@@ -1,0 +1,11 @@
+node_modules
+dist
+dev-dist
+*.local
+.env
+.env.*
+dist-artifact
+tsconfig.tsbuildinfo
+.claude/
+# Documentos de trabalho com informações do cliente: ficam só no computador
+docs/
