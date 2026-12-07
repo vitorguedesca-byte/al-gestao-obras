@@ -26,6 +26,8 @@ Além do GitHub Pages, há uma versão privada publicada como artifact do Claude
 
 ## GitHub Pages
 
+**Site publicado:** https://vitorguedesca-byte.github.io/al-gestao-obras/
+
 A versão para o GitHub Pages sai com `npm run build:pages` e fica em `https://<usuário>.github.io/<repositório>/`.
 
 - **Como publica:** o workflow `.github/workflows/pages.yml` gera e publica sozinho a cada push na branch `main`. No repositório, *Settings → Pages* precisa estar com a fonte em *GitHub Actions*.
