@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ChevronRight, FileText, Plus } from 'lucide-react'
 import { useStore, useUsuario } from '../store/store'
+import { veObra } from '../lib/acesso'
 import { kpisRdo, numeroRdo } from '../lib/calculos'
 import { fmt, hoje } from '../lib/datas'
 import { numero } from '../lib/formato'
@@ -11,7 +12,7 @@ export default function RdoLista() {
   const dados = useStore()
   const usuario = useUsuario()!
   const navigate = useNavigate()
-  const obras = dados.obras.filter((o) => o.modalidade === 'propria' && (usuario.perfil === 'admin' || usuario.obraIds?.includes(o.id)))
+  const obras = dados.obras.filter((o) => o.modalidade === 'propria' && veObra(usuario, o.id))
   const [novo, setNovo] = useState(false)
   const ativas = obras.filter((o) => !o.encerrada)
   const [obraId, setObraId] = useState(ativas[0]?.id ?? '')

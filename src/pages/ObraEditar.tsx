@@ -1,9 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { AlertCircle, ArrowLeft, Building2, HardHat, Lock, Plus, Trash2, UserPlus, X } from 'lucide-react'
-import type { Construtora, Contrato, Obra, Unidade, Usuario } from '../types'
-import { useStore } from '../store/store'
-import { contratoDoUsuario, emailValido, SUGESTOES_FRENTE, SUGESTOES_TIPO_OBRA, UNIDADES } from '../lib/obras'
+import type { Construtora, Contrato, Convite, Obra, Unidade, Usuario } from '../types'
+import { useStore, type NovoConvite } from '../store/store'
+import { emailValido, SUGESTOES_FRENTE, SUGESTOES_TIPO_OBRA, UNIDADES } from '../lib/obras'
+import { alcance, ativo, situacaoConvite } from '../lib/acesso'
+import { cargoPadrao, EnviarConvite, useEmailsEmUso } from '../components/Convites'
 import { fmtData, hoje } from '../lib/datas'
 import { dinheiro, iniciais, uid } from '../lib/formato'
 import { Aviso, Botao, Campo, Cartao, cx, Entrada, Modal, Selecao, Vazio } from '../components/ui'
@@ -55,6 +57,19 @@ function Opcao({ ativa, titulo, texto, onClick }: { ativa: boolean; titulo: stri
     >
       <div className="font-semibold text-[15px]">{titulo}</div>
       <div className="text-[13px] text-grafite-500 leading-snug mt-0.5">{texto}</div>
+    </button>
+  )
+}
+
+interface Pessoa {
+  nome: string
+  email: string
+}
+
+function Desfazer({ nome, onClick }: { nome: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={`Desfazer convite de ${nome}`} className="grid place-items-center size-8 rounded-full text-grafite-500 hover:bg-preenchimento">
+      <X className="size-4" />
     </button>
   )
 }
@@ -139,13 +154,13 @@ function Formulario({ existente }: { existente?: Obra }) {
   }
   const nomesServico = [...new Set(dados.servicos.map((s) => s.nome))]
 
-  // Encarregados da AL (obra própria)
-  const encarregadosAL = dados.usuarios.filter((u) => u.perfil === 'encarregado_al')
+  // Encarregados da AL (obra própria): quem já tem acesso é marcado ou desmarcado; gente nova recebe convite.
+  const encarregadosAL = dados.usuarios.filter((u) => u.perfil === 'encarregado_al' && ativo(u))
   const [encarregadoIds, setEncarregadoIds] = useState<string[]>(() => (existente ? encarregadosAL.filter((u) => u.obraIds?.includes(existente.id)).map((u) => u.id) : []))
-  const [novosAL, setNovosAL] = useState<Usuario[]>([])
+  const [convitesAL, setConvitesAL] = useState<Pessoa[]>([])
   const [addAL, setAddAL] = useState(false)
-  // Logo depois de salvar, os acessos novos já estão no cadastro: não repete na lista.
-  const listaAL = [...encarregadosAL, ...novosAL.filter((n) => !encarregadosAL.some((u) => u.id === n.id))]
+  const pendentes = dados.convites.filter((c) => situacaoConvite(c) === 'pendente')
+  const pendentesAL = pendentes.filter((c) => c.perfil === 'encarregado_al' && c.obraIds?.includes(obra.id))
 
   // Construtora e contrato (obra contratada)
   const contratoAtual = existente ? dados.contratos.find((c) => c.obraId === existente.id) : undefined
@@ -155,12 +170,23 @@ function Formulario({ existente }: { existente?: Obra }) {
   const [construtoraNova, setConstrutoraNova] = useState<Construtora | null>(() => (!contratoAtual && !dados.construtoras.length ? { id: uid(), nome: '', cnpj: '', pix: '' } : null))
   const [valorTxt, setValorTxt] = useState(contratoAtual ? String(contratoAtual.valor) : '')
   const [retencaoTxt, setRetencaoTxt] = useState(String(contratoAtual?.retencaoPct ?? 5))
-  const [novosConstrutora, setNovosConstrutora] = useState<{ nome: string; email: string }[]>([])
+  // Pessoas da construtora: o responsável vê todas as obras dela; cada encarregado, só as liberadas.
+  const daConstrutora = (u: Usuario) => ativo(u) && !construtoraNova && u.construtoraId === contrato.construtoraId
+  const responsaveis = dados.usuarios.filter((u) => u.perfil === 'construtora_resp' && daConstrutora(u))
+  const encarregadosConstrutora = dados.usuarios.filter((u) => u.perfil === 'construtora' && daConstrutora(u))
+  const [encConstrutoraIds, setEncConstrutoraIds] = useState<string[]>(() =>
+    contratoAtual ? dados.usuarios.filter((u) => u.perfil === 'construtora' && u.contratoIds?.includes(contratoAtual.id)).map((u) => u.id) : [],
+  )
+  const pendentesConstrutora = construtoraNova
+    ? []
+    : pendentes.filter((c) => c.construtoraId === contrato.construtoraId && (c.perfil === 'construtora_resp' || (contratoAtual && c.contratoIds?.includes(contratoAtual.id))))
+  const [convitesConstrutora, setConvitesConstrutora] = useState<Pessoa[]>([])
   const [addConstrutora, setAddConstrutora] = useState(false)
-  const comAcesso = contratoAtual ? dados.usuarios.filter((u) => contratoDoUsuario(dados.contratos, u)?.id === contratoAtual.id) : []
   const empreitada = contrato.modalidade === 'empreitada'
 
-  const emailsEmUso = new Set([...dados.usuarios.map((u) => u.email?.toLowerCase()), ...novosAL.map((u) => u.email), ...novosConstrutora.map((u) => u.email)].filter((e): e is string => !!e))
+  const emUso = useEmailsEmUso()
+  const emailsEmUso = new Set([...emUso, ...convitesAL.map((p) => p.email), ...convitesConstrutora.map((p) => p.email)])
+  const [enviar, setEnviar] = useState<Convite[] | null>(null)
 
   const [tentou, setTentou] = useState(false)
   const [encerrar, setEncerrar] = useState(false)
@@ -182,10 +208,11 @@ function Formulario({ existente }: { existente?: Obra }) {
   const salvar = () => {
     if (erros.length) return setTentou(true)
     const o: Obra = { ...obra, nome: obra.nome.trim(), tipoObra: obra.tipoObra.trim() || (propria ? 'Obra própria' : 'Obra contratada'), local: obra.local.trim() }
-    const novosUsuarios: Usuario[] = []
+    const novosConvites: NovoConvite[] = []
     let construtora: Construtora | undefined
     let k: Contrato | undefined
-    if (propria) novosUsuarios.push(...novosAL)
+    if (propria)
+      novosConvites.push(...convitesAL.map((p) => ({ ...p, perfil: 'encarregado_al' as const, cargo: cargoPadrao('encarregado_al'), obraIds: [o.id], dias: 7 })))
     else {
       construtora = construtoraNova ? { ...construtoraNova, nome: construtoraNova.nome.trim(), cnpj: construtoraNova.cnpj.trim(), pix: construtoraNova.pix.trim() } : undefined
       const construtoraId = construtora?.id ?? contrato.construtoraId
@@ -198,8 +225,8 @@ function Formulario({ existente }: { existente?: Obra }) {
         valor: num(valorTxt),
         retencaoPct: num(retencaoTxt),
       }
-      for (const p of novosConstrutora)
-        novosUsuarios.push({ id: uid(), nome: p.nome, email: p.email, cargo: `Encarregado · ${nomeConstrutora}`, perfil: 'construtora', construtoraId, contratoId: k.id })
+      const contratoId = k.id
+      novosConvites.push(...convitesConstrutora.map((p) => ({ ...p, perfil: 'construtora' as const, cargo: cargoPadrao('construtora', nomeConstrutora), construtoraId, contratoIds: [contratoId], dias: 7 })))
     }
     dados.salvarObra({
       obra: o,
@@ -207,11 +234,15 @@ function Formulario({ existente }: { existente?: Obra }) {
         ? linhas.map((l) => ({ id: l.id, obraId: o.id, frente: l.frente, nome: l.nome.trim(), unidade: l.unidade, previsto: num(l.previsto), executadoAntes: num(l.executadoAntes) }))
         : [],
       encarregadoIds: propria ? encarregadoIds : [],
+      encarregadoConstrutoraIds: propria ? [] : encConstrutoraIds,
       construtora,
       contrato: k,
-      novosUsuarios,
+      novosConvites,
     })
-    navigate('/obras')
+    // Quem foi convidado só entra depois de abrir o link: mostra os links para enviar antes de sair da tela.
+    if (!novosConvites.length) return navigate('/obras')
+    const emails = new Set(novosConvites.map((c) => c.email))
+    setEnviar(useStore.getState().convites.filter((c) => emails.has(c.email) && situacaoConvite(c) === 'pendente'))
   }
 
   return (
@@ -385,11 +416,10 @@ function Formulario({ existente }: { existente?: Obra }) {
             </Secao>
 
             <Secao titulo="Encarregado responsável" descricao="Quem faz a chamada e o RDO desta obra pelo celular. O escritório sempre vê tudo.">
-              {listaAL.length > 0 ? (
+              {encarregadosAL.length + pendentesAL.length + convitesAL.length > 0 ? (
                 <div className="divide-y divide-separador -my-1">
-                  {listaAL.map((u) => {
+                  {encarregadosAL.map((u) => {
                     const outras = dados.obras.filter((o) => o.id !== obra.id && u.obraIds?.includes(o.id) && !o.encerrada).map((o) => o.nome)
-                    const ehNovo = novosAL.some((x) => x.id === u.id)
                     return (
                       <label key={u.id} className="flex items-center gap-3 py-2.5 cursor-pointer">
                         <input
@@ -398,29 +428,20 @@ function Formulario({ existente }: { existente?: Obra }) {
                           onChange={(e) => setEncarregadoIds((ids) => (e.target.checked ? [...ids, u.id] : ids.filter((x) => x !== u.id)))}
                           className="size-[18px] accent-grafite-900 shrink-0"
                         />
-                        <Pessoa
-                          u={u}
-                          detalhe={ehNovo ? 'acesso novo' : outras.length ? `também em ${outras.join(', ')}` : undefined}
-                          acao={
-                            ehNovo && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.preventDefault()
-                                  setNovosAL((xs) => xs.filter((x) => x.id !== u.id))
-                                  setEncarregadoIds((ids) => ids.filter((x) => x !== u.id))
-                                }}
-                                aria-label={`Desfazer acesso de ${u.nome}`}
-                                className="grid place-items-center size-8 rounded-full text-grafite-500 hover:bg-preenchimento"
-                              >
-                                <X className="size-4" />
-                              </button>
-                            )
-                          }
-                        />
+                        <Pessoa u={u} detalhe={outras.length ? `também em ${outras.join(', ')}` : undefined} />
                       </label>
                     )
                   })}
+                  {pendentesAL.map((c) => (
+                    <div key={c.id} className="py-2.5 flex pl-[30px]">
+                      <Pessoa u={c} detalhe="convite enviado, ainda não aceito" />
+                    </div>
+                  ))}
+                  {convitesAL.map((p) => (
+                    <div key={p.email} className="py-2.5 flex pl-[30px]">
+                      <Pessoa u={p} detalhe="recebe o convite ao salvar" acao={<Desfazer nome={p.nome} onClick={() => setConvitesAL((xs) => xs.filter((x) => x.email !== p.email))} />} />
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <p className="text-[14px] text-grafite-500">Nenhum encarregado da AL cadastrado ainda.</p>
@@ -428,21 +449,19 @@ function Formulario({ existente }: { existente?: Obra }) {
               {addAL ? (
                 <FormAcesso
                   emailsEmUso={emailsEmUso}
-                  rotuloBotao="Dar acesso"
+                  rotuloBotao="Convidar"
                   onCancelar={() => setAddAL(false)}
                   onAdicionar={(nome, email) => {
-                    const u: Usuario = { id: uid(), nome, email, cargo: 'Encarregado de obra · AL', perfil: 'encarregado_al', obraIds: [] }
-                    setNovosAL((xs) => [...xs, u])
-                    setEncarregadoIds((ids) => [...ids, u.id])
+                    setConvitesAL((xs) => [...xs, { nome, email }])
                     setAddAL(false)
                   }}
                 />
               ) : (
                 <Botao variante="fantasma" icone={UserPlus} className="mt-2 -ml-2" onClick={() => setAddAL(true)}>
-                  Novo encarregado
+                  Convidar encarregado novo
                 </Botao>
               )}
-              {!encarregadoIds.length && <p className="mt-2 text-[13px] text-grafite-500">Sem encarregado, só o escritório faz a chamada e o RDO desta obra.</p>}
+              {!encarregadoIds.length && !convitesAL.length && !pendentesAL.length && <p className="mt-2 text-[13px] text-grafite-500">Sem encarregado, só o escritório faz a chamada e o RDO desta obra.</p>}
             </Secao>
           </>
         ) : (
@@ -532,49 +551,53 @@ function Formulario({ existente }: { existente?: Obra }) {
               </div>
             </Secao>
 
-            <Secao titulo="Acesso da construtora" descricao="Quem lança os gastos da semana. Cada encarregado vê só o contrato desta obra.">
-              {comAcesso.length + novosConstrutora.length > 0 ? (
+            <Secao titulo="Acesso da construtora" descricao="Quem lança os gastos da semana. Cada pessoa vê só as obras da construtora liberadas para ela, nunca as de outras construtoras.">
+              {responsaveis.length + encarregadosConstrutora.length + pendentesConstrutora.length + convitesConstrutora.length > 0 ? (
                 <div className="divide-y divide-separador -my-1">
-                  {comAcesso.map((u) => (
-                    <div key={u.id} className="py-2.5 flex">
-                      <Pessoa u={u} detalhe={u.cargo.split(' · ')[0]} />
+                  {responsaveis.map((u) => (
+                    <div key={u.id} className="flex items-center gap-3 py-2.5">
+                      <input type="checkbox" checked disabled aria-label={`${u.nome} vê todas as obras`} className="size-[18px] accent-grafite-900 shrink-0 opacity-50" />
+                      <Pessoa u={u} detalhe="responsável: vê todas as obras da construtora" />
                     </div>
                   ))}
-                  {novosConstrutora.map((p) => (
-                    <div key={p.email} className="py-2.5 flex">
-                      <Pessoa
-                        u={p}
-                        detalhe="acesso novo"
-                        acao={
-                          <button
-                            type="button"
-                            onClick={() => setNovosConstrutora((xs) => xs.filter((x) => x.email !== p.email))}
-                            aria-label={`Desfazer acesso de ${p.nome}`}
-                            className="grid place-items-center size-8 rounded-full text-grafite-500 hover:bg-preenchimento"
-                          >
-                            <X className="size-4" />
-                          </button>
-                        }
+                  {encarregadosConstrutora.map((u) => (
+                    <label key={u.id} className="flex items-center gap-3 py-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={encConstrutoraIds.includes(u.id)}
+                        onChange={(e) => setEncConstrutoraIds((ids) => (e.target.checked ? [...ids, u.id] : ids.filter((x) => x !== u.id)))}
+                        className="size-[18px] accent-grafite-900 shrink-0"
                       />
+                      <Pessoa u={u} detalhe={alcance(u, dados)} />
+                    </label>
+                  ))}
+                  {pendentesConstrutora.map((c) => (
+                    <div key={c.id} className="py-2.5 flex pl-[30px]">
+                      <Pessoa u={c} detalhe="convite enviado, ainda não aceito" />
+                    </div>
+                  ))}
+                  {convitesConstrutora.map((p) => (
+                    <div key={p.email} className="py-2.5 flex pl-[30px]">
+                      <Pessoa u={p} detalhe="recebe o convite ao salvar" acao={<Desfazer nome={p.nome} onClick={() => setConvitesConstrutora((xs) => xs.filter((x) => x.email !== p.email))} />} />
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-[14px] text-grafite-500">Ninguém da construtora tem acesso a esta obra ainda. Sem acesso, ela não consegue lançar os gastos (dá para adicionar depois).</p>
+                <p className="text-[14px] text-grafite-500">Ninguém da construtora tem acesso a esta obra ainda. Sem acesso, ela não consegue lançar os gastos (dá para convidar depois).</p>
               )}
               {addConstrutora ? (
                 <FormAcesso
                   emailsEmUso={emailsEmUso}
-                  rotuloBotao="Dar acesso"
+                  rotuloBotao="Convidar"
                   onCancelar={() => setAddConstrutora(false)}
                   onAdicionar={(nome, email) => {
-                    setNovosConstrutora((xs) => [...xs, { nome, email }])
+                    setConvitesConstrutora((xs) => [...xs, { nome, email }])
                     setAddConstrutora(false)
                   }}
                 />
               ) : (
                 <Botao variante="fantasma" icone={UserPlus} className="mt-2 -ml-2" onClick={() => setAddConstrutora(true)}>
-                  Dar acesso a um encarregado
+                  Convidar encarregado da construtora
                 </Botao>
               )}
             </Secao>
@@ -623,6 +646,31 @@ function Formulario({ existente }: { existente?: Obra }) {
       </div>
 
       {encerrar && existente && <ModalEncerrar obra={existente} onFechar={() => setEncerrar(false)} onEncerrada={() => navigate('/obras')} />}
+      {enviar && (
+        <Modal
+          aberto
+          onFechar={() => navigate('/obras')}
+          titulo={enviar.length === 1 ? 'Envie o convite' : 'Envie os convites'}
+          rodape={
+            <Botao variante="escuro" onClick={() => navigate('/obras')}>
+              Concluir
+            </Botao>
+          }
+        >
+          <p className="text-[15px] text-grafite-700 leading-snug">A obra foi salva. Para entrar, cada pessoa abre o próprio link e escolhe a senha. Os convites também ficam em Usuários → Convites.</p>
+          <div className="mt-4 space-y-5">
+            {enviar.map((c) => (
+              <div key={c.id}>
+                <div className="mb-2 px-1">
+                  <div className="text-[15px] font-semibold">{c.nome}</div>
+                  <div className="text-[13px] text-grafite-500">{c.email}</div>
+                </div>
+                <EnviarConvite convite={c} />
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

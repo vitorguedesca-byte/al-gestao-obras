@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, Cloud, CloudRain, FileText, Pencil, Printer, Sun } from 'lucide-react'
 import type { TurnoClima } from '../types'
-import { useStore } from '../store/store'
+import { useStore, useUsuario } from '../store/store'
+import { veObra } from '../lib/acesso'
 import { desempenhoFrentes, kpisRdo, numeroRdo } from '../lib/calculos'
 import { fmtData } from '../lib/datas'
 import { numero } from '../lib/formato'
@@ -49,7 +50,9 @@ function Turno({ nome, t }: { nome: string; t: TurnoClima }) {
 export default function RdoRelatorio() {
   const { id } = useParams()
   const dados = useStore()
-  const rdo = dados.rdos.find((r) => r.id === id)
+  const usuario = useUsuario()!
+  // RDO de obra fora do alcance do usuário responde como se não existisse.
+  const rdo = dados.rdos.find((r) => r.id === id && veObra(usuario, r.obraId))
   if (!rdo) return <Vazio icone={FileText} titulo="RDO não encontrado" />
   const obra = dados.obras.find((o) => o.id === rdo.obraId)!
   const k = kpisRdo(dados, rdo)

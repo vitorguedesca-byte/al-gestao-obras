@@ -4,6 +4,7 @@ import { ChevronRight, FileWarning, Plus, Tractor, Truck, Wrench } from 'lucide-
 import type { Equipamento } from '../types'
 import { useStore, useUsuario } from '../store/store'
 import { fmtLeitura, nomeMedidor, resumoMaquina, temAlerta, textoRestante } from '../lib/maquinas'
+import { veObra, veTodasObras } from '../lib/acesso'
 import { Abas, Botao, CabecalhoPagina, Cartao, COR, cx, Kpi, Vazio } from '../components/ui'
 import { FormMaquina } from '../components/MaquinaForms'
 
@@ -32,7 +33,7 @@ export default function Maquinas() {
   const usuario = useUsuario()!
   const [filtro, setFiltro] = useState<'todas' | 'alerta' | 'proprio' | 'locado'>('todas')
   const [nova, setNova] = useState(false)
-  const permitidas = (e: Equipamento) => usuario.perfil === 'admin' || usuario.obraIds?.includes(e.obraId)
+  const permitidas = (e: Equipamento) => veObra(usuario, e.obraId)
   const todas = dados.equipamentos.filter(permitidas).map((e) => ({ e, r: resumoMaquina(dados, e) }))
   const ativas = todas.filter((x) => x.e.ativo)
   const peso = (x: (typeof todas)[number]) => (x.r.parada ? 0 : x.r.vencidas ? 1 : x.r.docsVencidos ? 2 : temAlerta(x.r) ? 3 : 4)
@@ -52,7 +53,7 @@ export default function Maquinas() {
         titulo="Máquinas e frota"
         subtitulo="Horímetro, manutenção preventiva e corretiva, documentos e locação."
         acoes={
-          usuario.perfil === 'admin' && (
+          veTodasObras(usuario) && (
             <Botao variante="primario" icone={Plus} onClick={() => setNova(true)}>
               Nova máquina
             </Botao>

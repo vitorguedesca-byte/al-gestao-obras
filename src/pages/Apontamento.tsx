@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ClipboardList, Copy, Minus, Plus } from 'lucide-react'
 import type { Presenca } from '../types'
 import { useStore, useUsuario } from '../store/store'
+import { veObra } from '../lib/acesso'
 import { fmt, hoje, somarDias } from '../lib/datas'
 import { Botao, CabecalhoPagina, Cartao, cx, Entrada, Selecao, Vazio } from '../components/ui'
 import { SeloVinculo } from './Equipe'
@@ -15,7 +16,7 @@ const OPCOES: { id: Presenca; rotulo: string; cor: string }[] = [
 export default function Apontamento() {
   const dados = useStore()
   const usuario = useUsuario()!
-  const obras = dados.obras.filter((o) => o.modalidade === 'propria' && !o.encerrada && (usuario.perfil === 'admin' || usuario.obraIds?.includes(o.id)))
+  const obras = dados.obras.filter((o) => o.modalidade === 'propria' && !o.encerrada && veObra(usuario, o.id))
   const [obraId, setObraId] = useState(obras[0]?.id ?? '')
   const [data, setData] = useState(hoje())
   const [aviso, setAviso] = useState('')

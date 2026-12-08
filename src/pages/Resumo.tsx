@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Banknote, ChevronRight, ClipboardCheck, Fuel, Inbox, PartyPopper, Tractor, Users } from 'lucide-react'
-import { useStore } from '../store/store'
+import { usePermissoes, useStore, useUsuario } from '../store/store'
+import { podeAbrir } from '../lib/acesso'
 import { numeroRdo, semanaEmFoco, statusSemana } from '../lib/calculos'
 import { fmt, fmtCurta, fmtData, fmtSemana, hoje, inicioSemana } from '../lib/datas'
 import { dinheiro, numero } from '../lib/formato'
@@ -24,7 +25,27 @@ function CabecalhoCartao({ titulo, subtitulo, acao }: { titulo: string; subtitul
   )
 }
 
-const VerTudo = ({ para, children = 'Ver tudo' }: { para: string; children?: ReactNode }) => (
+/** O usuário logado pode abrir este endereço? Atalhos para telas fechadas ao perfil dele não aparecem como link. */
+function useAbre() {
+  const u = useUsuario()
+  const tabela = useStore((s) => s.permissoes)
+  return (para: string) => podeAbrir(u, tabela, para)
+}
+
+/** Link que vira só um bloco quando a tela de destino está fechada para o perfil. */
+function Atalho({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+  const abre = useAbre()
+  return abre(to) ? (
+    <Link to={to} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <div className={cx(className, 'pointer-events-none')}>{children}</div>
+  )
+}
+
+const VerTudo = ({ para, children = 'Ver tudo' }: { para: string; children?: ReactNode }) =>
+  useAbre()(para) && (
   <Link to={para} className="shrink-0 inline-flex items-center gap-0.5 text-[13px] font-medium text-ouro-700 hover:underline">
     {children}
     <ChevronRight className="size-3.5" />
@@ -34,7 +55,7 @@ const VerTudo = ({ para, children = 'Ver tudo' }: { para: string; children?: Rea
 /** Bloco clicável com resposta ao toque. */
 function Bloco({ para, children, className }: { para: string; children: ReactNode; className?: string }) {
   return (
-    <Link
+    <Atalho
       to={para}
       className={cx(
         'block bg-white rounded-[20px] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_4px_14px_rgba(0,0,0,0.035)] transition-[transform,box-shadow] duration-150 ease-out active:scale-[0.98] hover:shadow-[0_2px_4px_rgba(0,0,0,0.04),0_10px_28px_rgba(0,0,0,0.07)] anima-entrada',
@@ -42,7 +63,7 @@ function Bloco({ para, children, className }: { para: string; children: ReactNod
       )}
     >
       {children}
-    </Link>
+    </Atalho>
   )
 }
 
@@ -66,7 +87,9 @@ export default function Resumo() {
   const equipe = resumoEquipe(dados, obra)
   const frota = resumoFrota(dados, obra)
   const avanco = avancoObras(dados, obra)
-  const tarefas = tarefasDoDia(dados, hj).filter((t) => obra === 'todas' || !t.obraIds.length || t.obraIds.includes(obra))
+  const abre = useAbre()
+  const pode = usePermissoes()
+  const tarefas = tarefasDoDia(dados, hj).filter((t) => (obra === 'todas' || !t.obraIds.length || t.obraIds.includes(obra)) && abre(t.para))
   const tarefasVisiveis = tarefas.filter((t) => categoria === 'todas' || t.categoria === categoria)
   const conta = (c: Categoria) => tarefas.filter((t) => t.categoria === c).length
 
@@ -168,10 +191,12 @@ export default function Resumo() {
             ))}
           </div>
           <div className="mt-auto pt-5 flex flex-wrap gap-2">
-            <Botao variante="primario" onClick={() => navigate('/construtoras')}>
-              Pagar construtoras
-            </Botao>
-            <Botao onClick={() => navigate('/apuracao')}>Ver diárias</Botao>
+            {abre('/construtoras') && (
+              <Botao variante="primario" onClick={() => navigate('/construtoras')}>
+                {pode.has('pagar') ? 'Pagar construtoras' : 'Ver construtoras'}
+              </Botao>
+            )}
+            {abre('/apuracao') && <Botao onClick={() => navigate('/apuracao')}>Ver diárias</Botao>}
           </div>
         </Cartao>
 
@@ -310,14 +335,14 @@ export default function Resumo() {
           <div className="-mx-2 overflow-y-auto flex-1">
             {tarefasVisiveis.length ? (
               tarefasVisiveis.map((t, i) => (
-                <Link key={i} to={t.para} className="flex items-center gap-3 px-2 py-2.5 rounded-[12px] hover:bg-fundo active:bg-fundo transition-colors">
+                <Atalho key={i} to={t.para} className="flex items-center gap-3 px-2 py-2.5 rounded-[12px] hover:bg-fundo active:bg-fundo transition-colors">
                   <IconeTile icone={t.icone} cor={t.cor} />
                   <div className="min-w-0 flex-1">
                     <div className="text-[14px] font-medium leading-snug">{t.texto}</div>
                     {t.detalhe && <div className="text-[12px] text-grafite-500 truncate">{t.detalhe}</div>}
                   </div>
                   <ChevronRight className="size-4 text-grafite-300 shrink-0" />
-                </Link>
+                </Atalho>
               ))
             ) : (
               <div className="text-center py-8">
@@ -385,13 +410,13 @@ export default function Resumo() {
                   ['Preventiva vencida', frota.vencidas, COR.laranja],
                   ['Docs a renovar', frota.docs, COR.ouro],
                 ].map(([r, v, c]) => (
-                  <Link key={r as string} to="/maquinas" className="rounded-[14px] bg-fundo px-2.5 py-2.5 active:scale-[0.97] transition-transform">
+                  <Atalho key={r as string} to="/maquinas" className="rounded-[14px] bg-fundo px-2.5 py-2.5 active:scale-[0.97] transition-transform">
                     <div className="text-[22px] font-semibold leading-none">{v}</div>
                     <div className="flex items-center gap-1 text-[11px] text-grafite-500 mt-1.5 leading-tight">
                       <span className="size-1.5 rounded-full shrink-0" style={{ background: c as string }} />
                       {r}
                     </div>
-                  </Link>
+                  </Atalho>
                 ))}
               </div>
               {diesel.length > 1 && (
@@ -410,7 +435,7 @@ export default function Resumo() {
               {alertasFrota.length > 0 && (
                 <div className="-mx-2">
                   {alertasFrota.map(({ e, r }) => (
-                    <Link key={e.id} to={`/maquinas/${e.id}`} className="flex items-center gap-3 px-2 py-2 rounded-[12px] hover:bg-fundo">
+                    <Atalho key={e.id} to={`/maquinas/${e.id}`} className="flex items-center gap-3 px-2 py-2 rounded-[12px] hover:bg-fundo">
                       <span className={cx('size-2 rounded-full shrink-0', r.parada || r.vencidas || r.docsVencidos ? 'bg-red-600' : 'bg-orange-500')} />
                       <div className="min-w-0 flex-1">
                         <div className="text-[14px] font-medium truncate">
@@ -421,7 +446,7 @@ export default function Resumo() {
                         </div>
                       </div>
                       <ChevronRight className="size-4 text-grafite-300" />
-                    </Link>
+                    </Atalho>
                   ))}
                 </div>
               )}
@@ -440,7 +465,7 @@ export default function Resumo() {
                 const construtora = dados.construtoras.find((x) => x.id === c.construtoraId)!
                 const foco = semanaEmFoco(dados, c.id)
                 return (
-                  <Link key={c.id} to={`/construtoras/${c.id}`} className="block -mx-2 px-2 py-2 rounded-[14px] hover:bg-fundo transition-colors">
+                  <Atalho key={c.id} to={`/construtoras/${c.id}`} className="block -mx-2 px-2 py-2 rounded-[14px] hover:bg-fundo transition-colors">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[14px] font-semibold truncate">{construtora.nome}</span>
                       <SeloSemana status={statusSemana(dados, c.id, foco)} />
@@ -454,7 +479,7 @@ export default function Resumo() {
                         análise {fmtCompacto(t.emAnalise)} · a pagar {fmtCompacto(t.aPagarLiquido)}
                       </span>
                     </div>
-                  </Link>
+                  </Atalho>
                 )
               })}
             </div>
@@ -486,7 +511,7 @@ export default function Resumo() {
                   </div>
                 )
               })}
-              {!chamadaFeita && (
+              {!chamadaFeita && abre('/apontamento') && (
                 <Botao variante="secundario" icone={ClipboardCheck} className="w-full" onClick={() => navigate('/apontamento')}>
                   Fazer a chamada de hoje
                 </Botao>
@@ -504,7 +529,7 @@ export default function Resumo() {
         if (!ultimo) return null
         const o = dados.obras.find((x) => x.id === ultimo.obraId)
         return (
-          <Link to={`/rdo/${ultimo.id}`} className="mt-4 flex items-center gap-3 rounded-[20px] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_4px_14px_rgba(0,0,0,0.035)] active:scale-[0.99] transition-transform">
+          <Atalho to={`/rdo/${ultimo.id}`} className="mt-4 flex items-center gap-3 rounded-[20px] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_4px_14px_rgba(0,0,0,0.035)] active:scale-[0.99] transition-transform">
             <IconeTile icone={ClipboardCheck} cor="grafite" />
             <div className="min-w-0 flex-1">
               <div className="text-[14px] font-semibold">Último RDO: nº {numeroRdo(ultimo)}</div>
@@ -513,7 +538,7 @@ export default function Resumo() {
               </div>
             </div>
             <ChevronRight className="size-4 text-grafite-300" />
-          </Link>
+          </Atalho>
         )
       })()}
     </div>

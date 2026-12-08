@@ -3,11 +3,12 @@ import { AlarmClock, CalendarCheck, Lock, Plus, Undo2 } from 'lucide-react'
 import type { Lancamento } from '../types'
 import { useContratoDoUsuario, useStore } from '../store/store'
 import { semanaAbertaContrato, statusSemana, totaisContrato, totaisLancamentos } from '../lib/calculos'
-import { diaNaSemana, diaPagamento, fmt, fmtSemana, NOMES_DIAS } from '../lib/datas'
+import { diaNaSemana, diaPagamento, fmt, fmtData, fmtSemana, NOMES_DIAS } from '../lib/datas'
 import { dinheiro } from '../lib/formato'
 import { Aviso, Botao, CabecalhoPagina, Cartao, Kpi, Modal, TituloSecao, Vazio } from '../components/ui'
 import { DetalheLancamento, FormLancamento, LinhaLancamento } from '../components/Lancamentos'
 import { SeloSemana } from '../components/status'
+import { ObraDoPortal } from '../components/Contrato'
 
 export default function PortalSemana() {
   const dados = useStore()
@@ -15,10 +16,11 @@ export default function PortalSemana() {
   const [aberto, setAberto] = useState<string | null>(null)
   const [form, setForm] = useState<{ aberto: boolean; editando: Lancamento | null }>({ aberto: false, editando: null })
   const [confirmar, setConfirmar] = useState(false)
-  if (!contrato) return <Vazio icone={CalendarCheck} titulo="Nenhum contrato vinculado a este usuário" />
+  if (!contrato) return <Vazio icone={CalendarCheck} titulo="Nenhuma obra liberada" texto="Ainda não há obra da AL liberada para o seu acesso. Fale com o escritório da AL." />
 
   const construtora = dados.construtoras.find((c) => c.id === contrato.construtoraId)!
-  const obra = dados.obras.find((o) => o.id === contrato.obraId)!
+  // Obra encerrada: não entram lançamentos novos; o que já existe continua visível.
+  const encerrada = dados.obras.find((o) => o.id === contrato.obraId)?.encerrada
   const semana = semanaAbertaContrato(dados, contrato.id)
   const status = statusSemana(dados, contrato.id, semana)
   const daSemana = dados.lancamentos.filter((l) => l.contratoId === contrato.id && l.semana === semana)
@@ -35,17 +37,21 @@ export default function PortalSemana() {
     <div>
       <CabecalhoPagina
         titulo="Minha semana"
-        subtitulo={
-          <>
-            {construtora.nome} · {obra.nome}
-          </>
-        }
+        subtitulo={<ObraDoPortal prefixo={construtora.nome} />}
         acoes={
-          <Botao variante="primario" icone={Plus} onClick={() => setForm({ aberto: true, editando: null })}>
-            Novo lançamento
-          </Botao>
+          !encerrada && (
+            <Botao variante="primario" icone={Plus} onClick={() => setForm({ aberto: true, editando: null })}>
+              Novo lançamento
+            </Botao>
+          )
         }
       />
+
+      {encerrada && (
+        <div className="mb-4">
+          <Aviso icone={Lock}>Obra encerrada em {fmtData(encerrada)}. Não entram lançamentos novos; a semana, os lançamentos e os pagamentos continuam aqui para consulta.</Aviso>
+        </div>
+      )}
 
       <div className="rounded-[20px] p-5 mb-4 bg-grafite-900 text-white">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -118,9 +124,11 @@ export default function PortalSemana() {
             titulo="Nada lançado nesta semana ainda"
             texto="Lance os gastos conforme acontecem: mão de obra, material, serviço medido, locação. Na hora do corte, feche a semana."
             acao={
-              <Botao variante="primario" icone={Plus} onClick={() => setForm({ aberto: true, editando: null })}>
-                Novo lançamento
-              </Botao>
+              !encerrada && (
+                <Botao variante="primario" icone={Plus} onClick={() => setForm({ aberto: true, editando: null })}>
+                  Novo lançamento
+                </Botao>
+              )
             }
           />
         )}

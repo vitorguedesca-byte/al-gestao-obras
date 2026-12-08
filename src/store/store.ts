@@ -1,11 +1,11 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { Anexo, Config, Construtora, Contrato, Dados, DocumentoEquip, Equipamento, Funcionario, Lancamento, Leitura, Obra, PlanoManutencao, Presenca, Rdo, ServicoObra, Usuario, Vale } from '../types'
+import type { Anexo, Config, Construtora, Contrato, Convite, Dados, DocumentoEquip, Equipamento, Funcionario, Lancamento, Leitura, Obra, PerfilInterno, Permissao, PlanoManutencao, Presenca, Rdo, ServicoObra, Usuario, Vale } from '../types'
 import { hoje, somarDias } from '../lib/datas'
 import { uid } from '../lib/formato'
 import { semanaAbertaContrato } from '../lib/calculos'
 import { estaParada, leituraAtual, planosPadrao } from '../lib/maquinas'
-import { contratoDoUsuario } from '../lib/obras'
+import { ativo, contratosDoUsuario, ehExterno, PERMISSOES_PADRAO, permissoesDe, situacaoConvite, tokenConvite } from '../lib/acesso'
 import { criarDadosDemo, EMAILS_DEMO } from './seed'
 
 type NovoLancamento = Pick<Lancamento, 'contratoId' | 'tipo' | 'descricao' | 'valor' | 'data' | 'anexos'>
@@ -21,16 +21,34 @@ export interface CadastroObra {
   /** obra contratada: construtora nova ou já cadastrada, e o contrato */
   construtora?: Construtora
   contrato?: Contrato
-  /** acessos criados no cadastro (encarregados da AL ou da construtora) */
-  novosUsuarios: Usuario[]
+  /** obra contratada: encarregados da construtora que já têm acesso e passam a ver (ou deixam de ver) esta obra */
+  encarregadoConstrutoraIds: string[]
+  /** convites criados no cadastro (encarregados da AL ou da construtora) */
+  novosConvites: NovoConvite[]
 }
+
+/** O que a tela informa para criar um convite; o resto (código, datas, quem convidou) o sistema preenche. */
+export type NovoConvite = Pick<Convite, 'nome' | 'email' | 'telefone' | 'perfil' | 'cargo' | 'construtoraId' | 'contratoIds' | 'obraIds'> & { dias: number }
 
 const juntar = <T extends { id: string }>(lista: T[], item: T) => (lista.some((x) => x.id === item.id) ? lista.map((x) => (x.id === item.id ? item : x)) : [...lista, item])
 
 interface Acoes {
   usuarioId: string | null
+  /** obra escolhida no portal por quem da construtora vê mais de uma */
+  contratoPortalId: string | null
   entrar: (id: string) => void
   sair: () => void
+  escolherContratoPortal: (id: string) => void
+
+  criarConvite: (c: NovoConvite) => Convite
+  novoLinkConvite: (id: string, dias: number) => void
+  cancelarConvite: (id: string) => void
+  /** cria o usuário a partir do convite e já entra com ele; devolve o erro, se houver */
+  aceitarConvite: (token: string, dados: { nome: string; telefone?: string }) => Usuario | string
+  salvarUsuario: (u: Usuario) => void
+  desativarUsuario: (id: string) => void
+  reativarUsuario: (id: string) => void
+  salvarPermissoes: (perfil: Exclude<PerfilInterno, 'admin'>, lista: Permissao[]) => void
   restaurarDemo: () => void
   salvarConfig: (c: Config) => void
 
@@ -80,18 +98,79 @@ export const useStore = create<Estado>()(
       const evento = (acao: string) => ({ em: agoraISO(), por: nome(), acao })
       const mudarLancamento = (id: string, f: (l: Lancamento) => Lancamento) =>
         set((s) => ({ lancamentos: s.lancamentos.map((l) => (l.id === id ? f(l) : l)) }))
+      const montarConvite = ({ dias, ...c }: NovoConvite): Convite => {
+        const agora = new Date()
+        return { ...c, id: uid(), token: tokenConvite(), email: c.email.trim().toLowerCase(), criadoEm: agora.toISOString(), criadoPor: nome(), expiraEm: new Date(agora.getTime() + dias * 864e5).toISOString() }
+      }
+      const mudarUsuario = (id: string, f: (u: Usuario) => Usuario) => set((s) => ({ usuarios: s.usuarios.map((u) => (u.id === id ? f(u) : u)) }))
 
       return {
         ...criarDadosDemo(),
         usuarioId: null,
-        entrar: (id) => set({ usuarioId: id }),
-        sair: () => set({ usuarioId: null }),
+        contratoPortalId: null,
+        entrar: (id) => set((s) => ({ usuarioId: id, contratoPortalId: null, usuarios: s.usuarios.map((u) => (u.id === id ? { ...u, ultimoAcesso: agoraISO() } : u)) })),
+        sair: () => set({ usuarioId: null, contratoPortalId: null }),
+        escolherContratoPortal: (id) => set({ contratoPortalId: id }),
+
+        criarConvite: (n) => {
+          const c = montarConvite(n)
+          set((s) => ({ convites: [...s.convites, c] }))
+          return c
+        },
+        novoLinkConvite: (id, dias) =>
+          set((s) => ({
+            convites: s.convites.map((c) => (c.id === id ? { ...c, token: tokenConvite(), canceladoEm: undefined, expiraEm: new Date(Date.now() + dias * 864e5).toISOString() } : c)),
+          })),
+        cancelarConvite: (id) => set((s) => ({ convites: s.convites.map((c) => (c.id === id ? { ...c, canceladoEm: agoraISO() } : c)) })),
+        aceitarConvite: (token, d) => {
+          const s = get()
+          const c = s.convites.find((x) => x.token === token)
+          if (!c || situacaoConvite(c) !== 'pendente') return 'Este convite não vale mais.'
+          if (s.usuarios.some((u) => ativo(u) && u.email?.toLowerCase() === c.email)) return 'Esse e-mail já tem acesso. Entre pela tela de login.'
+          const agora = agoraISO()
+          // Na demonstração a senha não é guardada. No sistema de verdade ela vai direto para o serviço de login.
+          const u: Usuario = {
+            id: uid(),
+            nome: d.nome.trim(),
+            email: c.email,
+            telefone: d.telefone?.trim() || c.telefone,
+            cargo: c.cargo,
+            perfil: c.perfil,
+            construtoraId: c.construtoraId,
+            contratoIds: c.perfil === 'construtora' ? c.contratoIds : undefined,
+            obraIds: c.perfil === 'encarregado_al' ? c.obraIds : undefined,
+            criadoEm: agora,
+            conviteId: c.id,
+            ultimoAcesso: agora,
+          }
+          set({
+            usuarios: [...s.usuarios, u],
+            convites: s.convites.map((x) => (x.id === c.id ? { ...x, aceitoEm: agora, usuarioId: u.id } : x)),
+            usuarioId: u.id,
+            contratoPortalId: null,
+          })
+          return u
+        },
+        salvarUsuario: (u) => mudarUsuario(u.id, () => u),
+        desativarUsuario: (id) => mudarUsuario(id, (u) => ({ ...u, desativadoEm: agoraISO() })),
+        reativarUsuario: (id) => mudarUsuario(id, (u) => ({ ...u, desativadoEm: undefined })),
+        salvarPermissoes: (perfil, lista) => set((s) => ({ permissoes: { ...s.permissoes, [perfil]: lista } })),
         restaurarDemo: () => set({ ...criarDadosDemo(), usuarioId: get().usuarioId }),
         salvarConfig: (config) => set({ config }),
 
         salvarObra: (c) =>
           set((s) => {
-            let usuarios = [...s.usuarios, ...c.novosUsuarios]
+            let usuarios = s.usuarios
+            if (c.obra.modalidade === 'contratada' && c.contrato) {
+              const k = c.contrato
+              usuarios = usuarios.map((u) => {
+                if (u.perfil !== 'construtora' || u.construtoraId !== k.construtoraId) return u
+                const tem = u.contratoIds?.includes(k.id) ?? false
+                const quer = c.encarregadoConstrutoraIds.includes(u.id)
+                if (tem === quer) return u
+                return { ...u, contratoIds: quer ? [...(u.contratoIds ?? []), k.id] : (u.contratoIds ?? []).filter((x) => x !== k.id) }
+              })
+            }
             if (c.obra.modalidade === 'propria')
               usuarios = usuarios.map((u) => {
                 if (u.perfil !== 'encarregado_al') return u
@@ -106,6 +185,7 @@ export const useStore = create<Estado>()(
               construtoras: c.construtora ? juntar(s.construtoras, c.construtora) : s.construtoras,
               contratos: c.contrato ? juntar(s.contratos, c.contrato) : s.contratos,
               usuarios,
+              convites: [...s.convites, ...c.novosConvites.map(montarConvite)],
             }
           }),
         encerrarObra: (id, data) => set((s) => ({ obras: s.obras.map((o) => (o.id === id ? { ...o, encerrada: data } : o)) })),
@@ -141,8 +221,9 @@ export const useStore = create<Estado>()(
 
         aprovarTodos: (contratoId) =>
           set((s) => ({
+            // Quem não pode aprovar acima do limite deixa esses lançamentos para a diretoria.
             lancamentos: s.lancamentos.map((l) =>
-              l.contratoId === contratoId && l.status === 'enviado'
+              l.contratoId === contratoId && l.status === 'enviado' && (permissoesDe(quem(), s.permissoes).has('aprovar_alto') || l.valor <= s.config.limiteDiretoria)
                 ? { ...l, status: 'aprovado', historico: [...l.historico, evento('Aprovou')] }
                 : l,
             ),
@@ -173,7 +254,7 @@ export const useStore = create<Estado>()(
             ...l,
             comentarios: [
               ...l.comentarios,
-              { id: uid(), em: agoraISO(), por: nome(), lado: quem()?.perfil === 'construtora' ? 'construtora' : 'al', texto },
+              { id: uid(), em: agoraISO(), por: nome(), lado: ehExterno(quem()?.perfil ?? 'admin') ? 'construtora' : 'al', texto },
             ],
           })),
 
@@ -305,34 +386,64 @@ export const useStore = create<Estado>()(
     },
     {
       name: 'al-obras-mvp-v1',
-      version: 4,
+      version: 5,
       storage: createJSONStorage(() => localStorage),
       migrate: (salvo, versao) => {
         // Versões 2 e 3 trouxeram máquinas e mais histórico: dados salvos antes disso são trocados pelo exemplo novo.
         if (versao < 3) return { ...criarDadosDemo(), usuarioId: (salvo as { usuarioId?: string | null })?.usuarioId ?? null } as Estado
-        // Versão 4: cada usuário passa a ter e-mail de acesso. O resto dos dados fica como está.
-        const s = salvo as Estado
-        return { ...s, usuarios: s.usuarios.map((u) => (u.email ? u : { ...u, email: EMAILS_DEMO[u.id] })) } as Estado
+        let s = salvo as Estado
+        // Versão 4: cada usuário passa a ter e-mail de acesso.
+        if (versao < 4) s = { ...s, usuarios: s.usuarios.map((u) => (u.email ? u : { ...u, email: EMAILS_DEMO[u.id] })) }
+        // Versão 5: perfis novos, convites e encarregado da construtora com várias obras. O resto dos dados fica como está.
+        if (versao < 5) {
+          const demo = criarDadosDemo()
+          type Antigo = Usuario & { contratoId?: string }
+          const usuarios = (s.usuarios as Antigo[]).map(({ contratoId, ...u }) =>
+            u.perfil === 'construtora' && !u.contratoIds
+              ? { ...u, contratoIds: [contratoId ?? s.contratos.find((k) => k.construtoraId === u.construtoraId)?.id].filter((x): x is string => !!x) }
+              : u,
+          )
+          const emails = new Set(usuarios.map((u) => u.email?.toLowerCase()))
+          const novos = demo.usuarios.filter((u) => !usuarios.some((x) => x.id === u.id) && !emails.has(u.email))
+          s = { ...s, usuarios: [...usuarios, ...novos], convites: s.convites ?? demo.convites, permissoes: s.permissoes ?? structuredClone(PERMISSOES_PADRAO) }
+        }
+        return s as Estado
       },
       partialize: (s) => {
-        const { config, usuarios, obras, servicos, construtoras, contratos, lancamentos, fechamentos, pagamentos, funcionarios, apontamentos, vales, pagamentosEquipe, equipamentos, leituras, planos, manutencoes, documentos, rdos, usuarioId } = s
-        return { config, usuarios, obras, servicos, construtoras, contratos, lancamentos, fechamentos, pagamentos, funcionarios, apontamentos, vales, pagamentosEquipe, equipamentos, leituras, planos, manutencoes, documentos, rdos, usuarioId }
+        const { config, usuarios, convites, permissoes, obras, servicos, construtoras, contratos, lancamentos, fechamentos, pagamentos, funcionarios, apontamentos, vales, pagamentosEquipe, equipamentos, leituras, planos, manutencoes, documentos, rdos, usuarioId, contratoPortalId } = s
+        return { config, usuarios, convites, permissoes, obras, servicos, construtoras, contratos, lancamentos, fechamentos, pagamentos, funcionarios, apontamentos, vales, pagamentosEquipe, equipamentos, leituras, planos, manutencoes, documentos, rdos, usuarioId, contratoPortalId }
       },
     },
   ),
 )
 
+/** Usuário logado. Um acesso desativado deixa de valer na hora, mesmo com a sessão aberta. */
 export function useUsuario(): Usuario | undefined {
   const id = useStore((s) => s.usuarioId)
   const usuarios = useStore((s) => s.usuarios)
-  return usuarios.find((u) => u.id === id)
+  const u = usuarios.find((x) => x.id === id)
+  return u && ativo(u) ? u : undefined
 }
 
-/** Contrato do usuário da construtora logado. */
-export function useContratoDoUsuario() {
+/** O que o usuário logado pode abrir e fazer. */
+export function usePermissoes(): Set<Permissao> {
+  const u = useUsuario()
+  const tabela = useStore((s) => s.permissoes)
+  return permissoesDe(u, tabela)
+}
+
+/** Obras (contratos) que o usuário da construtora enxerga. */
+export function useContratosDoUsuario() {
   const u = useUsuario()
   const contratos = useStore((s) => s.contratos)
-  return contratoDoUsuario(contratos, u)
+  return contratosDoUsuario(contratos, u)
+}
+
+/** Contrato aberto no portal: o escolhido, ou o primeiro que o usuário enxerga. */
+export function useContratoDoUsuario() {
+  const lista = useContratosDoUsuario()
+  const escolhido = useStore((s) => s.contratoPortalId)
+  return lista.find((c) => c.id === escolhido) ?? lista[0]
 }
 
 export const hojeISO = hoje

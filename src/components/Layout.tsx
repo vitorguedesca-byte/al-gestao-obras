@@ -13,11 +13,13 @@ import {
   LogOut,
   Settings,
   Tractor,
+  UserCog,
   Users,
   type LucideIcon,
 } from 'lucide-react'
-import type { Perfil } from '../types'
+import type { Permissao, Usuario } from '../types'
 import { useStore, useUsuario } from '../store/store'
+import { ehExterno, permissoesDe } from '../lib/acesso'
 import { iniciais } from '../lib/formato'
 import { cx, Modal, type NomeCor } from './ui'
 
@@ -30,37 +32,36 @@ interface ItemNav {
   grupo: string
 }
 
-export const NAV: Record<Perfil, ItemNav[]> = {
-  admin: [
-    { to: '/resumo', rotulo: 'Resumo', icone: LayoutGrid, cor: 'grafite', grupo: '' },
-    { to: '/construtoras', rotulo: 'Construtoras', icone: Building2, cor: 'azul', grupo: 'Financeiro' },
-    { to: '/apuracao', rotulo: 'Apuração semanal', curto: 'Apuração', icone: Banknote, cor: 'teal', grupo: 'Financeiro' },
-    { to: '/apontamento', rotulo: 'Apontamento', curto: 'Chamada', icone: ClipboardCheck, cor: 'verde', grupo: 'Canteiro' },
-    { to: '/rdo', rotulo: 'RDO', icone: FileText, cor: 'laranja', grupo: 'Canteiro' },
-    { to: '/maquinas', rotulo: 'Máquinas', icone: Tractor, cor: 'marrom', grupo: 'Canteiro' },
-    { to: '/equipe', rotulo: 'Equipe', icone: Users, cor: 'indigo', grupo: 'Cadastros' },
-    { to: '/obras', rotulo: 'Obras', icone: HardHat, cor: 'ouro', grupo: 'Cadastros' },
-    { to: '/config', rotulo: 'Configurações', icone: Settings, cor: 'cinza', grupo: 'Cadastros' },
-  ],
-  encarregado_al: [
-    { to: '/apontamento', rotulo: 'Apontamento', curto: 'Chamada', icone: ClipboardCheck, cor: 'verde', grupo: 'Canteiro' },
-    { to: '/rdo', rotulo: 'RDO', icone: FileText, cor: 'laranja', grupo: 'Canteiro' },
-    { to: '/maquinas', rotulo: 'Máquinas', icone: Tractor, cor: 'marrom', grupo: 'Canteiro' },
-  ],
-  construtora: [
-    { to: '/portal', rotulo: 'Minha semana', icone: CalendarCheck, cor: 'azul', grupo: '' },
-    { to: '/portal/historico', rotulo: 'Histórico e pagamentos', curto: 'Histórico', icone: History, cor: 'teal', grupo: '' },
-  ],
+/** Todas as áreas da AL, cada uma com a permissão que a abre. O menu de cada pessoa mostra só as dela. */
+const AREAS_AL: (ItemNav & { pode: Permissao })[] = [
+  { to: '/resumo', rotulo: 'Resumo', icone: LayoutGrid, cor: 'grafite', grupo: '', pode: 'resumo' },
+  { to: '/construtoras', rotulo: 'Construtoras', icone: Building2, cor: 'azul', grupo: 'Financeiro', pode: 'construtoras' },
+  { to: '/apuracao', rotulo: 'Apuração semanal', curto: 'Apuração', icone: Banknote, cor: 'teal', grupo: 'Financeiro', pode: 'apuracao' },
+  { to: '/apontamento', rotulo: 'Apontamento', curto: 'Chamada', icone: ClipboardCheck, cor: 'verde', grupo: 'Canteiro', pode: 'apontamento' },
+  { to: '/rdo', rotulo: 'RDO', icone: FileText, cor: 'laranja', grupo: 'Canteiro', pode: 'rdo' },
+  { to: '/maquinas', rotulo: 'Máquinas', icone: Tractor, cor: 'marrom', grupo: 'Canteiro', pode: 'maquinas' },
+  { to: '/equipe', rotulo: 'Equipe', icone: Users, cor: 'indigo', grupo: 'Cadastros', pode: 'equipe' },
+  { to: '/obras', rotulo: 'Obras', icone: HardHat, cor: 'ouro', grupo: 'Cadastros', pode: 'obras' },
+  { to: '/usuarios', rotulo: 'Usuários', icone: UserCog, cor: 'cinza', grupo: 'Cadastros', pode: 'usuarios' },
+  { to: '/config', rotulo: 'Configurações', icone: Settings, cor: 'cinza', grupo: 'Cadastros', pode: 'config' },
+]
+
+const PORTAL: ItemNav[] = [
+  { to: '/portal', rotulo: 'Minha semana', icone: CalendarCheck, cor: 'azul', grupo: '' },
+  { to: '/portal/historico', rotulo: 'Histórico e pagamentos', curto: 'Histórico', icone: History, cor: 'teal', grupo: '' },
+]
+
+/** Ordem de preferência das áreas na barra de abas do celular (o resto fica em "Mais"). */
+const PRIORIDADE_CELULAR = ['/resumo', '/construtoras', '/apontamento', '/maquinas', '/rdo', '/apuracao', '/obras', '/equipe', '/usuarios', '/config']
+
+export function itensNav(u: Usuario, tabela: Parameters<typeof permissoesDe>[1]): ItemNav[] {
+  if (ehExterno(u.perfil)) return PORTAL
+  const pode = permissoesDe(u, tabela)
+  return AREAS_AL.filter((i) => pode.has(i.pode))
 }
 
-/** Ordem da barra de abas do celular (o resto fica em "Mais"). */
-const BARRA_CELULAR: Record<Perfil, string[]> = {
-  admin: ['/resumo', '/construtoras', '/apontamento', '/maquinas'],
-  encarregado_al: ['/apontamento', '/rdo', '/maquinas'],
-  construtora: ['/portal', '/portal/historico'],
-}
-
-export const rotaInicial = (p: Perfil) => NAV[p][0].to
+/** Primeira tela de cada pessoa: a primeira área do menu dela. */
+export const rotaInicial = (u: Usuario, tabela: Parameters<typeof permissoesDe>[1]) => itensNav(u, tabela)[0]?.to ?? '/sem-acesso'
 
 export default function Layout() {
   const usuario = useUsuario()!
@@ -72,8 +73,10 @@ export default function Layout() {
     window.scrollTo(0, 0)
   }, [pathname])
 
-  const itens = NAV[usuario.perfil]
-  const naBarra = BARRA_CELULAR[usuario.perfil].map((to) => itens.find((i) => i.to === to)!).filter(Boolean)
+  const tabela = useStore((s) => s.permissoes)
+  const itens = itensNav(usuario, tabela)
+  // Até 5 áreas cabem na barra; com mais que isso, ficam as 4 principais e o botão "Mais".
+  const naBarra = itens.length <= 5 ? itens : [...itens].sort((a, b) => PRIORIDADE_CELULAR.indexOf(a.to) - PRIORIDADE_CELULAR.indexOf(b.to)).slice(0, 4)
   const temMais = itens.length > naBarra.length
   const grupos = [...new Set(itens.map((i) => i.grupo))]
 

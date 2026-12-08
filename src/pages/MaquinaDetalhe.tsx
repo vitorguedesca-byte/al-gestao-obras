@@ -6,6 +6,7 @@ import { useStore, useUsuario } from '../store/store'
 import { fmtData, hoje } from '../lib/datas'
 import { dinheiro, numero } from '../lib/formato'
 import { consumoMedio, fmtLeitura, nomeMedidor, resumoMaquina, textoRestante, usoNosRdos, type StatusDoc } from '../lib/maquinas'
+import { veObra, veTodasObras } from '../lib/acesso'
 import { numeroRdo } from '../lib/calculos'
 import { Abas, Aviso, Botao, Cartao, cx, Kpi, TituloSecao, Vazio } from '../components/ui'
 import { MiniaturaAnexo } from '../components/Lancamentos'
@@ -32,7 +33,8 @@ export default function MaquinaDetalhe() {
   const usuario = useUsuario()!
   const [aba, setAba] = useState<'manutencao' | 'documentos' | 'uso' | 'dados'>('manutencao')
   const [aberto, setAberto] = useState<Aberto>(null)
-  const e = dados.equipamentos.find((x) => x.id === id)
+  // Máquina de obra fora do alcance do usuário responde como se não existisse.
+  const e = dados.equipamentos.find((x) => x.id === id && veObra(usuario, x.obraId))
   if (!e) return <Vazio icone={Tractor} titulo="Máquina não encontrada" />
 
   const hj = hoje()
@@ -77,7 +79,7 @@ export default function MaquinaDetalhe() {
           <Botao variante="primario" icone={Check} onClick={() => setAberto({ t: 'preventiva' })}>
             Registrar preventiva
           </Botao>
-          {usuario.perfil === 'admin' && <Botao variante="fantasma" icone={Pencil} onClick={() => setAberto({ t: 'editar' })} aria-label="Editar máquina" />}
+          {veTodasObras(usuario) && <Botao variante="fantasma" icone={Pencil} onClick={() => setAberto({ t: 'editar' })} aria-label="Editar máquina" />}
         </div>
       </div>
 

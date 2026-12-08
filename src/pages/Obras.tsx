@@ -6,6 +6,7 @@ import { acumulado } from '../lib/calculos'
 import { fmtData, hoje } from '../lib/datas'
 import { dinheiro, numero } from '../lib/formato'
 import { obraAtiva } from '../lib/obras'
+import { ativo } from '../lib/acesso'
 import { Barra, CabecalhoPagina, Cartao, cx, IconeTile, TituloSecao, Vazio } from '../components/ui'
 
 const linkBotao = 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-full text-[13px] font-medium whitespace-nowrap transition-[transform,background-color] duration-100 active:scale-[0.97]'
@@ -18,7 +19,7 @@ function CartaoObra({ o }: { o: Obra }) {
   const construtora = contrato && dados.construtoras.find((c) => c.id === contrato.construtoraId)
   const equipe = dados.funcionarios.filter((f) => f.obraId === o.id && f.ativo)
   const frota = dados.equipamentos.filter((e) => e.obraId === o.id && e.ativo)
-  const encarregados = dados.usuarios.filter((u) => u.perfil === 'encarregado_al' && u.obraIds?.includes(o.id))
+  const encarregados = dados.usuarios.filter((u) => ativo(u) && u.perfil === 'encarregado_al' && u.obraIds?.includes(o.id))
   return (
     <Cartao className="p-4">
       <div className="flex flex-wrap items-start gap-3">

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, Banknote, Check, CheckCheck, Inbox, Upload } from 'lucide-react'
 import type { Anexo } from '../types'
-import { useStore } from '../store/store'
+import { usePermissoes, useStore } from '../store/store'
 import { totaisContrato } from '../lib/calculos'
 import { hoje } from '../lib/datas'
 import { dinheiro } from '../lib/formato'
@@ -14,6 +14,7 @@ import { DetalheLancamento, LinhaLancamento, MiniaturaAnexo } from '../component
 export default function ContratoDetalhe() {
   const { id } = useParams()
   const dados = useStore()
+  const pode = usePermissoes()
   const [aba, setAba] = useState<'analise' | 'semanas' | 'pagamentos'>('analise')
   const [aberto, setAberto] = useState<string | null>(null)
   const [pagando, setPagando] = useState(false)
@@ -23,7 +24,9 @@ export default function ContratoDetalhe() {
   const obra = dados.obras.find((o) => o.id === contrato.obraId)!
   const t = totaisContrato(dados, contrato.id)
   const pendentes = dados.lancamentos.filter((l) => l.contratoId === contrato.id && (l.status === 'enviado' || l.status === 'ajuste' || l.status === 'aprovado'))
-  const qtdEnviados = pendentes.filter((l) => l.status === 'enviado').length
+  // Sem a permissão de aprovar acima do limite, esses lançamentos ficam para a diretoria.
+  const podeAprovar = (valor: number) => pode.has('aprovar') && (pode.has('aprovar_alto') || valor <= dados.config.limiteDiretoria)
+  const qtdEnviados = pendentes.filter((l) => l.status === 'enviado' && podeAprovar(l.valor)).length
 
   return (
     <div>
@@ -44,9 +47,11 @@ export default function ContratoDetalhe() {
                 Aprovar todos em análise ({qtdEnviados})
               </Botao>
             )}
-            <Botao variante="primario" icone={Banknote} disabled={t.aprovado <= 0} onClick={() => setPagando(true)}>
-              Registrar pagamento {t.aprovado > 0 && dinheiro(t.aPagarLiquido)}
-            </Botao>
+            {pode.has('pagar') && (
+              <Botao variante="primario" icone={Banknote} disabled={t.aprovado <= 0} onClick={() => setPagando(true)}>
+                Registrar pagamento {t.aprovado > 0 && dinheiro(t.aPagarLiquido)}
+              </Botao>
+            )}
           </>
         }
       />
@@ -72,7 +77,8 @@ export default function ContratoDetalhe() {
                     l={l}
                     onAbrir={() => setAberto(l.id)}
                     acoes={
-                      l.status === 'enviado' && (
+                      l.status === 'enviado' &&
+                      podeAprovar(l.valor) && (
                         <Botao tamanho="sm" variante="sucesso" icone={Check} onClick={() => dados.decidir(l.id, 'aprovado')} aria-label="Aprovar">
                           <span className="hidden sm:inline">Aprovar</span>
                         </Botao>

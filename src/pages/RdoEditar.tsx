@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Cloud, CloudRain, FileText, Save, Sun, Users } from 'lucide-react'
 import type { Rdo, RdoFrota, Tempo, TurnoClima } from '../types'
-import { useStore } from '../store/store'
+import { useStore, useUsuario } from '../store/store'
+import { veObra } from '../lib/acesso'
 import { acumulado, efetivoDoDia, numeroRdo } from '../lib/calculos'
 import { chamadoAberto } from '../lib/maquinas'
 import { fmt } from '../lib/datas'
@@ -18,7 +19,8 @@ const TEMPOS: { id: Tempo; rotulo: string; icone: typeof Sun }[] = [
 export default function RdoEditar() {
   const { id } = useParams()
   const dados = useStore()
-  const original = dados.rdos.find((r) => r.id === id)
+  const usuario = useUsuario()!
+  const original = dados.rdos.find((r) => r.id === id && veObra(usuario, r.obraId))
   if (!original) return <Vazio icone={FileText} titulo="RDO não encontrado" />
   return <Formulario key={original.id} original={original} />
 }

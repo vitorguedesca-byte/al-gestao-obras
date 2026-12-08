@@ -1,13 +1,44 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, Receipt } from 'lucide-react'
 import type { Contrato, Lancamento } from '../types'
-import { useStore } from '../store/store'
+import { useContratoDoUsuario, useContratosDoUsuario, useStore } from '../store/store'
 import { statusSemana, totaisContrato, totaisLancamentos } from '../lib/calculos'
 import { fmtData, fmtSemana } from '../lib/datas'
 import { dinheiro } from '../lib/formato'
-import { Barra, Cartao, cx, Vazio } from './ui'
+import { Barra, Cartao, cx, Selecao, Vazio } from './ui'
 import { SeloSemana } from './status'
 import { LinhaLancamento, MiniaturaAnexo } from './Lancamentos'
+
+/**
+ * Nome da obra no portal da construtora. Quem vê mais de uma obra (o responsável, ou um encarregado com várias)
+ * escolhe aqui qual está olhando.
+ */
+export function ObraDoPortal({ prefixo }: { prefixo?: string }) {
+  const dados = useStore()
+  const lista = useContratosDoUsuario()
+  const atual = useContratoDoUsuario()
+  const nomeObra = (c: Contrato) => dados.obras.find((o) => o.id === c.obraId)?.nome ?? 'Obra'
+  if (!atual) return null
+  if (lista.length < 2)
+    return (
+      <>
+        {prefixo && `${prefixo} · `}
+        {nomeObra(atual)}
+      </>
+    )
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {prefixo && <span>{prefixo} ·</span>}
+      <Selecao aria-label="Obra" value={atual.id} onChange={(e) => dados.escolherContratoPortal(e.target.value)} className="w-auto h-9 text-[15px] font-medium text-grafite-900">
+        {lista.map((c) => (
+          <option key={c.id} value={c.id}>
+            {nomeObra(c)}
+          </option>
+        ))}
+      </Selecao>
+    </span>
+  )
+}
 
 export function ResumoContrato({ contrato }: { contrato: Contrato }) {
   const dados = useStore()

@@ -1,6 +1,31 @@
 // Modelo de dados do MVP. Datas em 'YYYY-MM-DD' (dia local) e momentos em ISO completo.
 
-export type Perfil = 'admin' | 'encarregado_al' | 'construtora'
+/** Perfis da equipe da AL. O que cada um faz é ajustável em Usuários → Perfis (menos o administrador, que faz tudo). */
+export type PerfilInterno = 'admin' | 'financeiro' | 'diretoria' | 'engenheiro' | 'encarregado_al'
+/**
+ * Perfis de quem é de fora da AL. Sempre presos a uma construtora e às obras dela com a AL;
+ * nunca veem equipe, máquinas, outras obras nem outras construtoras.
+ *  - construtora: encarregado, só as obras liberadas para ele
+ *  - construtora_resp: responsável (dono, engenheiro ou financeiro da construtora), todas as obras dela
+ */
+export type PerfilExterno = 'construtora' | 'construtora_resp'
+export type Perfil = PerfilInterno | PerfilExterno
+
+/** O que um perfil da AL pode abrir ou fazer. */
+export type Permissao =
+  | 'resumo'
+  | 'construtoras'
+  | 'aprovar'
+  | 'aprovar_alto'
+  | 'pagar'
+  | 'equipe'
+  | 'apuracao'
+  | 'apontamento'
+  | 'rdo'
+  | 'maquinas'
+  | 'obras'
+  | 'config'
+  | 'usuarios'
 
 export interface Usuario {
   id: string
@@ -9,10 +34,38 @@ export interface Usuario {
   perfil: Perfil
   /** E-mail de acesso */
   email?: string
+  telefone?: string
   construtoraId?: string
-  /** Encarregado da construtora: contrato (obra) que ele acompanha */
-  contratoId?: string
+  /** Encarregado da construtora: obras (contratos) liberadas para ele */
+  contratoIds?: string[]
+  /** Encarregado da AL: obras em que faz a chamada e o RDO */
   obraIds?: string[]
+  criadoEm?: string
+  /** convite pelo qual a pessoa criou o acesso */
+  conviteId?: string
+  ultimoAcesso?: string
+  /** acesso desativado: a pessoa não entra mais, mas o nome continua no histórico */
+  desativadoEm?: string
+}
+
+/** Convite pessoal, de uso único e com validade. Quem recebe só escolhe a senha: perfil e obras vêm prontos. */
+export interface Convite {
+  id: string
+  token: string
+  nome: string
+  email: string
+  telefone?: string
+  perfil: Perfil
+  cargo: string
+  construtoraId?: string
+  contratoIds?: string[]
+  obraIds?: string[]
+  criadoEm: string
+  criadoPor: string
+  expiraEm: string
+  aceitoEm?: string
+  usuarioId?: string
+  canceladoEm?: string
 }
 
 export interface Config {
@@ -272,6 +325,9 @@ export interface Rdo {
 export interface Dados {
   config: Config
   usuarios: Usuario[]
+  convites: Convite[]
+  /** o que cada perfil da AL pode fazer (o administrador sempre pode tudo) */
+  permissoes: Record<Exclude<PerfilInterno, 'admin'>, Permissao[]>
   obras: Obra[]
   servicos: ServicoObra[]
   construtoras: Construtora[]

@@ -21,6 +21,7 @@ import type {
   TipoLancamento,
 } from '../types'
 import { deISO, diaDaSemana, diaPagamento, inicioSemana, momentoCorte, somarDias, toISO } from '../lib/datas'
+import { PERMISSOES_PADRAO, tokenConvite } from '../lib/acesso'
 
 export const CONFIG_PADRAO: Config = {
   inicioSemana: 6,
@@ -54,10 +55,18 @@ const ESCRITORIO = 'Escritório AL'
 /** E-mails de acesso dos usuários de exemplo (domínio .demo, que não existe de verdade). */
 export const EMAILS_DEMO: Record<string, string> = {
   'u-escritorio': 'escritorio@al.demo',
+  'u-helena': 'helena@al.demo',
+  'u-fernando': 'fernando@al.demo',
+  'u-camila': 'camila@al.demo',
   'u-marcos': 'marcos@al.demo',
+  'u-jose': 'jose@al.demo',
   'u-ricardo': 'ricardo@horizonte.demo',
+  'u-paulo': 'paulo@horizonte.demo',
   'u-juliana': 'juliana@pedraforte.demo',
 }
+
+/** Perfis que aparecem como atalho na tela de entrada (os outros entram pelo e-mail). */
+export const ATALHOS_DEMO = ['u-escritorio', 'u-helena', 'u-fernando', 'u-marcos', 'u-ricardo', 'u-paulo']
 
 export function criarDadosDemo(agora = new Date()): Dados {
   const cfg = { ...CONFIG_PADRAO }
@@ -68,11 +77,25 @@ export function criarDadosDemo(agora = new Date()): Dados {
   const ateHoje = (iso: string) => (iso > hj ? hj : iso)
 
   // ---------- Cadastros ----------
+  const ha = (dias: number, hora: string) => momento(somarDias(hj, -dias), hora)
+  const em = (id: string) => EMAILS_DEMO[id]
   const usuarios: Dados['usuarios'] = [
-    { id: 'u-escritorio', nome: ESCRITORIO, cargo: 'Administrativo e financeiro', perfil: 'admin', email: EMAILS_DEMO['u-escritorio'] },
-    { id: 'u-marcos', nome: 'Marcos Silva', cargo: 'Encarregado de obra · AL', perfil: 'encarregado_al', obraIds: ['o-palmeiras', 'o-central'], email: EMAILS_DEMO['u-marcos'] },
-    { id: 'u-ricardo', nome: 'Ricardo Lima', cargo: 'Encarregado · Construtora Horizonte', perfil: 'construtora', construtoraId: 'c-horizonte', email: EMAILS_DEMO['u-ricardo'] },
-    { id: 'u-juliana', nome: 'Juliana Prado', cargo: 'Encarregada · Pedra Forte Engenharia', perfil: 'construtora', construtoraId: 'c-pedraforte', email: EMAILS_DEMO['u-juliana'] },
+    { id: 'u-escritorio', nome: ESCRITORIO, cargo: 'Administrativo e financeiro', perfil: 'admin', email: em('u-escritorio'), criadoEm: ha(150, '09:00'), ultimoAcesso: ha(0, '07:40') },
+    { id: 'u-helena', nome: 'Helena Duarte', cargo: 'Diretora', perfil: 'diretoria', email: em('u-helena'), criadoEm: ha(150, '09:10'), ultimoAcesso: ha(2, '18:05') },
+    { id: 'u-fernando', nome: 'Fernando Costa', cargo: 'Engenheiro civil · AL', perfil: 'engenheiro', email: em('u-fernando'), criadoEm: ha(120, '10:30'), ultimoAcesso: ha(1, '16:22') },
+    { id: 'u-camila', nome: 'Camila Souza', cargo: 'Financeiro · AL', perfil: 'financeiro', email: em('u-camila'), criadoEm: ha(120, '10:35'), ultimoAcesso: ha(1, '11:48') },
+    { id: 'u-marcos', nome: 'Marcos Silva', cargo: 'Encarregado de obra · AL', perfil: 'encarregado_al', obraIds: ['o-palmeiras', 'o-central'], email: em('u-marcos'), criadoEm: ha(120, '11:00'), ultimoAcesso: ha(0, '06:55') },
+    { id: 'u-jose', nome: 'José Ferreira', cargo: 'Encarregado de obra · AL', perfil: 'encarregado_al', obraIds: [], email: em('u-jose'), criadoEm: ha(110, '08:00'), ultimoAcesso: ha(24, '17:10'), desativadoEm: ha(21, '09:30') },
+    { id: 'u-ricardo', nome: 'Ricardo Lima', cargo: 'Encarregado · Construtora Horizonte', perfil: 'construtora', construtoraId: 'c-horizonte', contratoIds: ['k-galpao'], email: em('u-ricardo'), criadoEm: ha(90, '14:00'), ultimoAcesso: ha(0, '07:15') },
+    { id: 'u-paulo', nome: 'Paulo Mendes', cargo: 'Sócio · Construtora Horizonte', perfil: 'construtora_resp', construtoraId: 'c-horizonte', email: em('u-paulo'), criadoEm: ha(10, '19:42'), conviteId: 'cv-paulo', ultimoAcesso: ha(3, '20:10') },
+    { id: 'u-juliana', nome: 'Juliana Prado', cargo: 'Encarregada · Pedra Forte Engenharia', perfil: 'construtora', construtoraId: 'c-pedraforte', contratoIds: ['k-belavista'], email: em('u-juliana'), criadoEm: ha(150, '15:00'), ultimoAcesso: ha(1, '17:30') },
+  ]
+
+  // Um convite já usado, um esperando resposta e um que venceu sem ser aberto.
+  const convites: Dados['convites'] = [
+    { id: 'cv-paulo', token: tokenConvite(), nome: 'Paulo Mendes', email: em('u-paulo'), perfil: 'construtora_resp', cargo: 'Sócio · Construtora Horizonte', construtoraId: 'c-horizonte', criadoEm: ha(12, '10:05'), criadoPor: ESCRITORIO, expiraEm: ha(5, '10:05'), aceitoEm: ha(10, '19:42'), usuarioId: 'u-paulo' },
+    { id: 'cv-carlos', token: tokenConvite(), nome: 'Carlos Nunes', email: 'carlos.nunes@al.demo', telefone: '(11) 98888-1234', perfil: 'encarregado_al', cargo: 'Encarregado de obra · AL', obraIds: ['o-central'], criadoEm: ha(2, '08:30'), criadoPor: ESCRITORIO, expiraEm: momento(somarDias(hj, 5), '08:30') },
+    { id: 'cv-sergio', token: tokenConvite(), nome: 'Sérgio Prado', email: 'sergio@pedraforte.demo', perfil: 'construtora_resp', cargo: 'Sócio · Pedra Forte Engenharia', construtoraId: 'c-pedraforte', criadoEm: ha(12, '15:20'), criadoPor: ESCRITORIO, expiraEm: ha(5, '15:20') },
   ]
 
   const obras: Dados['obras'] = [
@@ -515,6 +538,8 @@ export function criarDadosDemo(agora = new Date()): Dados {
   return {
     config: cfg,
     usuarios,
+    convites,
+    permissoes: structuredClone(PERMISSOES_PADRAO),
     obras,
     servicos,
     construtoras,

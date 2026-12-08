@@ -3,6 +3,7 @@ import { Camera, Check, FileText, MessageSquare, Paperclip, Pencil, Send, Shield
 import type { Anexo, Lancamento, TipoLancamento } from '../types'
 import { useStore, useUsuario } from '../store/store'
 import { precisaDiretoria } from '../lib/calculos'
+import { ehExterno, permissoesDe } from '../lib/acesso'
 import { fmtCurta, fmtData, fmtMomento, hoje } from '../lib/datas'
 import { dinheiro } from '../lib/formato'
 import { lerAnexo } from '../lib/anexos'
@@ -79,8 +80,11 @@ export function DetalheLancamento({ id, onFechar, onEditar }: { id: string | nul
   const [motivo, setMotivo] = useState('')
   const [texto, setTexto] = useState('')
   if (!l || !usuario) return null
-  const ehAL = usuario.perfil !== 'construtora'
-  const podeDecidir = usuario.perfil === 'admin' && (l.status === 'enviado' || l.status === 'ajuste')
+  const ehAL = !ehExterno(usuario.perfil)
+  const pode = permissoesDe(usuario, dados.permissoes)
+  const pendente = l.status === 'enviado' || l.status === 'ajuste'
+  const soDiretoria = l.valor > dados.config.limiteDiretoria && !pode.has('aprovar_alto')
+  const podeDecidir = pode.has('aprovar') && pendente && !soDiretoria
   const fechar = () => {
     setAcao(null)
     setMotivo('')
@@ -125,6 +129,8 @@ export function DetalheLancamento({ id, onFechar, onEditar }: { id: string | nul
         </Botao>
       </>
     )
+  else if (ehAL && pode.has('aprovar') && pendente && soDiretoria)
+    rodape = <p className="text-[13px] text-grafite-500 mr-auto">Acima de {dinheiro(dados.config.limiteDiretoria)}: quem aprova é a diretoria.</p>
   else if (!ehAL && l.status === 'rascunho')
     rodape = (
       <>

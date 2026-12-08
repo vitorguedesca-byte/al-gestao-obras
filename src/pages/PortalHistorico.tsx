@@ -1,22 +1,20 @@
 import { useState } from 'react'
 import { History } from 'lucide-react'
 import type { Lancamento } from '../types'
-import { useContratoDoUsuario, useStore } from '../store/store'
+import { useContratoDoUsuario } from '../store/store'
 import { Abas, CabecalhoPagina, Vazio } from '../components/ui'
-import { ListaPagamentos, ListaSemanas, ResumoContrato } from '../components/Contrato'
+import { ListaPagamentos, ListaSemanas, ObraDoPortal, ResumoContrato } from '../components/Contrato'
 import { DetalheLancamento, FormLancamento } from '../components/Lancamentos'
 
 export default function PortalHistorico() {
-  const dados = useStore()
   const contrato = useContratoDoUsuario()
   const [aba, setAba] = useState<'semanas' | 'pagamentos'>('semanas')
   const [aberto, setAberto] = useState<string | null>(null)
   const [editando, setEditando] = useState<Lancamento | null>(null)
-  if (!contrato) return <Vazio icone={History} titulo="Nenhum contrato vinculado a este usuário" />
-  const obra = dados.obras.find((o) => o.id === contrato.obraId)!
+  if (!contrato) return <Vazio icone={History} titulo="Nenhuma obra liberada" texto="Ainda não há obra da AL liberada para o seu acesso. Fale com o escritório da AL." />
   return (
     <div>
-      <CabecalhoPagina titulo="Histórico e pagamentos" subtitulo={obra.nome} />
+      <CabecalhoPagina titulo="Histórico e pagamentos" subtitulo={<ObraDoPortal />} />
       <ResumoContrato contrato={contrato} />
       <div className="mt-6">
         <Abas
