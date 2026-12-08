@@ -27,6 +27,6 @@ export function contarVisita() {
 
 /** Um login, separado por usuário de demonstração. */
 export function contarLogin(usuarioId: string) {
-  const conhecidos = ['u-escritorio', 'u-marcos', 'u-ricardo', 'u-juliana']
+  const conhecidos = ['u-escritorio', 'u-helena', 'u-fernando', 'u-camila', 'u-marcos', 'u-jose', 'u-ricardo', 'u-paulo', 'u-juliana']
   contar('login-' + (conhecidos.includes(usuarioId) ? usuarioId.replace(/^u-/, '') : 'outros'))
 }

@@ -6,6 +6,7 @@ import { useStore, useUsuario } from '../store/store'
 import { rotaInicial } from '../components/Layout'
 import { ehExterno, ondeAtua, PERFIS, situacaoConvite } from '../lib/acesso'
 import { fmtMomento } from '../lib/datas'
+import { contarLogin } from '../lib/contador'
 import { Botao, IconeTile } from '../components/ui'
 import MolduraEntrada, { campoEntrada } from '../components/MolduraEntrada'
 
@@ -80,6 +81,7 @@ function Formulario({ convite }: { convite: Convite }) {
     if (senha.length < 8) return setErro('A senha precisa ter pelo menos 8 caracteres.')
     const r = dados.aceitarConvite(convite.token, { nome, telefone })
     if (typeof r === 'string') return setErro(r)
+    contarLogin(r.id)
     navigate(rotaInicial(r, useStore.getState().permissoes), { replace: true })
   }
 
